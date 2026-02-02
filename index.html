@@ -1,0 +1,498 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Игра для Любимой</title>
+    <link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap" rel="stylesheet">
+    <style>
+        /* --- СТИЛИ СТРАНИЦЫ --- */
+        body {
+            margin: 0;
+            background-color: #202028;
+            overflow: hidden;
+            font-family: 'Press Start 2P', cursive;
+            user-select: none; /* Запрет выделения текста */
+            -webkit-user-select: none;
+            touch-action: none; /* Отключает зум пальцами */
+        }
+
+        /* Контейнер игры */
+        #game-container {
+            position: relative;
+            /* Адаптивный размер: сохраняем пропорции 16:9, но вписываем в экран */
+            width: 100vw;
+            height: 100vh;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            background: #000;
+        }
+
+        canvas {
+            display: block;
+            /* Канвас будет масштабироваться, сохраняя пиксели четкими */
+            image-rendering: pixelated;
+            max-width: 100%;
+            max-height: 100%;
+            aspect-ratio: 16/9; /* Фиксируем соотношение сторон */
+            background: linear-gradient(to bottom, #87CEEB, #E0F7FA);
+            box-shadow: 0 0 20px rgba(0,0,0,0.5);
+        }
+
+        /* --- UI ЭКРАНЫ --- */
+        .ui-screen {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            text-align: center;
+            z-index: 20;
+            pointer-events: auto;
+        }
+
+        #menu-screen { background: rgba(0, 0, 0, 0.7); color: white; }
+        #win-screen { background: rgba(255, 192, 203, 0.95); color: #d32f2f; display: none; }
+
+        /* Кнопки меню */
+        .menu-btn {
+            margin-top: 20px;
+            padding: 15px 30px;
+            font-family: inherit;
+            font-size: clamp(12px, 4vw, 20px); /* Адаптивный шрифт */
+            background: #ff4081;
+            color: white;
+            border: 3px solid white;
+            cursor: pointer;
+            box-shadow: 0 4px 0 #c2185b;
+        }
+        .menu-btn:active { transform: translateY(4px); box-shadow: none; }
+
+        h1 { font-size: clamp(16px, 5vw, 30px); margin-bottom: 20px; line-height: 1.5; color: #fff; text-shadow: 2px 2px #000; }
+        p { font-size: clamp(10px, 3vw, 14px); margin-bottom: 10px; color: #fff; text-shadow: 1px 1px #000; }
+
+        /* --- ОБЛАЧКО РЕЧИ --- */
+        #speech-bubble {
+            position: absolute;
+            background: white;
+            border: 2px solid black;
+            padding: 8px 12px;
+            border-radius: 10px;
+            font-size: 12px;
+            color: black;
+            font-family: sans-serif;
+            font-weight: bold;
+            display: none;
+            white-space: nowrap;
+            z-index: 15;
+            transform: translate(-50%, -100%); /* Центрирование */
+            pointer-events: none;
+        }
+        #speech-bubble:after {
+            content: '';
+            position: absolute;
+            bottom: -8px;
+            left: 50%;
+            margin-left: -8px;
+            border-width: 8px 8px 0;
+            border-style: solid;
+            border-color: white transparent;
+        }
+
+        /* --- ЭКРАН "ПОВЕРНИ ТЕЛЕФОН" --- */
+        #rotate-screen {
+            display: none;
+            position: fixed;
+            top: 0; left: 0; width: 100%; height: 100%;
+            background: #202028;
+            color: white;
+            z-index: 999;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            text-align: center;
+        }
+        /* Показываем этот экран ТОЛЬКО если высота больше ширины (портретный режим) */
+        @media (orientation: portrait) {
+            #rotate-screen { display: flex; }
+            #game-container { display: none; } /* Скрываем игру */
+        }
+
+        /* --- СЕНСОРНОЕ УПРАВЛЕНИЕ (Кнопки) --- */
+        #mobile-controls {
+            position: absolute;
+            bottom: 10px;
+            left: 0;
+            width: 100%;
+            height: 100px; /* Высота зоны управления */
+            display: none; /* Скрыто на ПК */
+            z-index: 30;
+            pointer-events: none; /* Чтобы клики проходили сквозь пустые места */
+        }
+
+        /* Показываем кнопки только на сенсорных устройствах или узких экранах */
+        @media (hover: none) and (pointer: coarse), (max-width: 1000px) {
+            #mobile-controls { display: flex; justify-content: space-between; padding: 0 20px; box-sizing: border-box; }
+        }
+
+        .control-btn {
+            width: 80px;
+            height: 80px;
+            background: rgba(255, 255, 255, 0.3);
+            border-radius: 50%;
+            border: 2px solid rgba(255, 255, 255, 0.6);
+            color: white;
+            font-size: 30px;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            pointer-events: auto; /* Включаем клики для кнопок */
+            user-select: none;
+            touch-action: none; /* Важно: отключает зум/скролл при нажатии */
+        }
+        .control-btn:active { background: rgba(255, 255, 255, 0.6); }
+
+        .d-pad { display: flex; gap: 20px; }
+        .action-pad { display: flex; }
+
+    </style>
+</head>
+<body>
+
+<!-- Экран просьбы повернуть телефон -->
+<div id="rotate-screen">
+    <h1>🔄</h1>
+    <p>Пожалуйста, поверни телефон<br>горизонтально!</p>
+</div>
+
+<div id="game-container">
+    <canvas id="gameCanvas" width="800" height="450"></canvas>
+
+    <!-- МЕНЮ -->
+    <div id="menu-screen" class="ui-screen">
+        <h1>Приключение<br>Самой Лучшей ❤️</h1>
+        <p>ПК: Стрелки + Пробел</p>
+        <p>Телефон: Кнопки на экране</p>
+        <button id="startBtn" class="menu-btn">НАЧАТЬ</button>
+    </div>
+
+    <!-- ПОБЕДА -->
+    <div id="win-screen" class="ui-screen">
+        <h1>ТЫ УМНИЦА!</h1>
+        <p>Самая лучшая жена во всем мире!</p>
+        <p>Я тебя очень люблю! ❤️</p>
+        <button onclick="location.reload()" class="menu-btn">ЕЩЕ РАЗ</button>
+    </div>
+
+    <!-- Облачко -->
+    <div id="speech-bubble">Где я?!</div>
+
+    <!-- МОБИЛЬНЫЕ КНОПКИ -->
+    <div id="mobile-controls">
+        <div class="d-pad">
+            <div class="control-btn" id="btnLeft">⬅️</div>
+            <div class="control-btn" id="btnRight">➡️</div>
+        </div>
+        <div class="action-pad">
+            <div class="control-btn" id="btnJump">🦘</div>
+        </div>
+    </div>
+</div>
+
+<script>
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+    const bubble = document.getElementById('speech-bubble');
+
+    // =================================================
+    // НАСТРОЙКИ СПРАЙТОВ
+    // =================================================
+    const spriteConfig = {
+        afkFrames: 1,   // Сколько кадров в afk.png
+        runFrames: 1,   // Сколько кадров в run.png
+        jumpFrames: 1,  // Сколько кадров в jump.png
+        speed: 8        // Замедление анимации
+    };
+
+    // Загрузка
+    const imgAfk = new Image(); imgAfk.src = 'afk.png';
+    const imgRun = new Image(); imgRun.src = 'run.png';
+    const imgJump = new Image(); imgJump.src = 'jump.png';
+    const imgPlatform = new Image(); imgPlatform.src = 'platform.png';
+
+    // Параметры
+    const GRAVITY = 0.6;
+    const JUMP_FORCE = -13;
+    const SPEED = 5;
+    const FINISH_X = 2200;
+
+    const STATE = { MENU: 0, INTRO: 1, PLAYING: 2, WIN: 3 };
+    let currentState = STATE.MENU;
+
+    const player = {
+        x: 100,
+        y: -200,
+        w: 50, // Ширина игрока
+        h: 70, // Высота игрока
+        vx: 0,
+        vy: 0,
+        grounded: false,
+        facingRight: true,
+        frameX: 0,
+        gameFrame: 0
+    };
+
+    let cameraX = 0;
+
+    // Объект состояния клавиш (работает и для ПК, и для телефона)
+    const keys = { right: false, left: false, up: false };
+
+    // Платформы
+    const platforms = [
+        {x: 0, y: 400, w: 1000, h: 50},
+        {x: 400, y: 300, w: 100, h: 32},
+        {x: 600, y: 220, w: 100, h: 32},
+        {x: 850, y: 300, w: 150, h: 32},
+        {x: 1100, y: 350, w: 100, h: 32},
+        {x: 1300, y: 250, w: 100, h: 32},
+        {x: 1550, y: 200, w: 200, h: 32},
+        {x: 1900, y: 400, w: 600, h: 50}
+    ];
+
+    // =================================================
+    // УПРАВЛЕНИЕ (ПК + ТЕЛЕФОН)
+    // =================================================
+
+    // 1. Клавиатура (ПК)
+    document.addEventListener('keydown', (e) => {
+        if(e.code === 'ArrowRight' || e.code === 'KeyD') keys.right = true;
+        if(e.code === 'ArrowLeft' || e.code === 'KeyA') keys.left = true;
+        if(e.code === 'Space' || e.code === 'ArrowUp' || e.code === 'KeyW') keys.up = true;
+    });
+    document.addEventListener('keyup', (e) => {
+        if(e.code === 'ArrowRight' || e.code === 'KeyD') keys.right = false;
+        if(e.code === 'ArrowLeft' || e.code === 'KeyA') keys.left = false;
+        if(e.code === 'Space' || e.code === 'ArrowUp' || e.code === 'KeyW') keys.up = false;
+    });
+
+    // 2. Сенсорные кнопки (Телефон)
+    function setupTouchBtn(id, keyName) {
+        const btn = document.getElementById(id);
+
+        // Когда палец касается кнопки
+        btn.addEventListener('touchstart', (e) => {
+            e.preventDefault(); // Чтобы не было зума и скролла
+            keys[keyName] = true;
+            btn.style.background = "rgba(255, 255, 255, 0.6)"; // Подсветка
+        }, {passive: false});
+
+        // Когда палец убирается
+        btn.addEventListener('touchend', (e) => {
+            e.preventDefault();
+            keys[keyName] = false;
+            btn.style.background = "rgba(255, 255, 255, 0.3)"; // Возврат цвета
+        }, {passive: false});
+
+        // Для мышки (если тестируешь на компе кликами)
+        btn.addEventListener('mousedown', () => keys[keyName] = true);
+        btn.addEventListener('mouseup', () => keys[keyName] = false);
+    }
+
+    setupTouchBtn('btnLeft', 'left');
+    setupTouchBtn('btnRight', 'right');
+    setupTouchBtn('btnJump', 'up');
+
+    // Кнопка старт
+    document.getElementById('startBtn').addEventListener('click', startGame);
+    document.getElementById('startBtn').addEventListener('touchstart', startGame);
+
+
+    // =================================================
+    // ИГРОВОЙ ЦИКЛ
+    // =================================================
+
+    function startGame() {
+        document.getElementById('menu-screen').style.display = 'none';
+        currentState = STATE.INTRO;
+        player.y = -100;
+        player.vy = 0;
+    }
+
+    function update() {
+        if (currentState === STATE.MENU || currentState === STATE.WIN) return;
+
+        // Физика
+        player.vy += GRAVITY;
+        player.y += player.vy;
+
+        // Управление
+        if (currentState === STATE.PLAYING) {
+            player.vx = 0;
+            if (keys.right) { player.vx = SPEED; player.facingRight = true; }
+            if (keys.left) { player.vx = -SPEED; player.facingRight = false; }
+
+            if (keys.up && player.grounded) {
+                player.vy = JUMP_FORCE;
+                player.grounded = false;
+            }
+            player.x += player.vx;
+        } else {
+            player.vx = 0;
+        }
+
+        // Коллизии
+        player.grounded = false;
+        platforms.forEach(p => {
+            if (player.y + player.h <= p.y + player.vy + GRAVITY + 10 &&
+                player.y + player.h + player.vy >= p.y &&
+                player.x + player.w > p.x + 10 && player.x < p.x + p.w - 10) {
+
+                player.y = p.y - player.h;
+                player.vy = 0;
+                player.grounded = true;
+
+                if (currentState === STATE.INTRO) {
+                    showBubble("Где я?...", 2000, () => {
+                        currentState = STATE.PLAYING;
+                    });
+                }
+            }
+        });
+
+        if (player.y > canvas.height) {
+            player.x = 100; player.y = 200; player.vy = 0; cameraX = 0;
+        }
+
+        if (player.x > FINISH_X) {
+            currentState = STATE.WIN;
+            document.getElementById('win-screen').style.display = 'flex';
+        }
+
+        let targetCamX = player.x - 200;
+        if (targetCamX < 0) targetCamX = 0;
+        cameraX += (targetCamX - cameraX) * 0.1;
+
+        updateBubblePosition();
+    }
+
+    function drawBackground() {
+        const gradient = ctx.createLinearGradient(0, 0, 0, canvas.height);
+        gradient.addColorStop(0, "#87CEEB");
+        gradient.addColorStop(1, "#E0F7FA");
+        ctx.fillStyle = gradient;
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+        ctx.fillStyle = "#FFD700";
+        ctx.beginPath(); ctx.arc(700, 60, 40, 0, Math.PI * 2); ctx.fill();
+
+        ctx.fillStyle = "#5D4037";
+        const mountOffset = cameraX * 0.2;
+        ctx.beginPath();
+        ctx.moveTo(0 - mountOffset, 450); ctx.lineTo(200 - mountOffset, 250); ctx.lineTo(500 - mountOffset, 450);
+        ctx.lineTo(600 - mountOffset, 300); ctx.lineTo(900 - mountOffset, 450);
+        ctx.moveTo(1000 - mountOffset, 450); ctx.lineTo(1200 - mountOffset, 250); ctx.lineTo(1500 - mountOffset, 450);
+        ctx.fill();
+
+        ctx.fillStyle = "rgba(255, 255, 255, 0.7)";
+        const cloudOffset = cameraX * 0.1;
+        ctx.beginPath();
+        ctx.arc(100 - cloudOffset, 80, 30, 0, Math.PI * 2); ctx.arc(140 - cloudOffset, 80, 40, 0, Math.PI * 2); ctx.arc(180 - cloudOffset, 80, 30, 0, Math.PI * 2);
+        ctx.fill();
+    }
+
+    function draw() {
+        drawBackground();
+
+        ctx.save();
+        ctx.translate(-cameraX, 0);
+
+        // Платформы
+        platforms.forEach(p => {
+            if (imgPlatform.complete && imgPlatform.naturalWidth !== 0) {
+                const ptrn = ctx.createPattern(imgPlatform, 'repeat');
+                ctx.fillStyle = ptrn;
+                ctx.save(); ctx.translate(p.x, p.y); ctx.fillRect(0, 0, p.w, p.h); ctx.restore();
+            } else {
+                ctx.fillStyle = '#6D4C41'; ctx.fillRect(p.x, p.y, p.w, p.h);
+                ctx.fillStyle = '#4CAF50'; ctx.fillRect(p.x, p.y, p.w, 10);
+            }
+        });
+
+        // Финиш
+        ctx.fillStyle = '#FFD700'; ctx.fillRect(FINISH_X, 150, 10, 250);
+        ctx.fillStyle = '#FF4081'; ctx.beginPath(); ctx.moveTo(FINISH_X + 10, 150); ctx.lineTo(FINISH_X + 60, 170); ctx.lineTo(FINISH_X + 10, 190); ctx.fill();
+        ctx.fillStyle = 'white'; ctx.font = '16px Arial'; ctx.fillText("ФИНИШ", FINISH_X - 25, 140);
+
+        // Игрок
+        let currentImg = imgAfk;
+        let maxFrames = spriteConfig.afkFrames;
+
+        if (!player.grounded) { currentImg = imgJump; maxFrames = spriteConfig.jumpFrames; }
+        else if (Math.abs(player.vx) > 0) { currentImg = imgRun; maxFrames = spriteConfig.runFrames; }
+        else { currentImg = imgAfk; maxFrames = spriteConfig.afkFrames; }
+
+        player.gameFrame++;
+        if (player.gameFrame % spriteConfig.speed === 0) {
+            if (player.frameX < maxFrames - 1) player.frameX++; else player.frameX = 0;
+        }
+        if (player.frameX >= maxFrames) player.frameX = 0;
+
+        if (currentImg.complete && currentImg.naturalWidth !== 0) {
+            let spriteW = currentImg.width / maxFrames;
+            let spriteH = currentImg.height;
+            if (!player.facingRight) {
+                ctx.save(); ctx.translate(player.x + player.w, player.y); ctx.scale(-1, 1);
+                ctx.drawImage(currentImg, player.frameX * spriteW, 0, spriteW, spriteH, 0, 0, player.w, player.h);
+                ctx.restore();
+            } else {
+                ctx.drawImage(currentImg, player.frameX * spriteW, 0, spriteW, spriteH, player.x, player.y, player.w, player.h);
+            }
+        } else {
+            ctx.fillStyle = '#ff4081'; ctx.fillRect(player.x, player.y, player.w, player.h);
+        }
+
+        ctx.restore();
+        requestAnimationFrame(gameLoop);
+    }
+
+    function gameLoop() { update(); draw(); }
+
+    function showBubble(text, duration, callback) {
+        bubble.textContent = text;
+        bubble.style.display = 'block';
+        updateBubblePosition();
+        setTimeout(() => { bubble.style.display = 'none'; if (callback) callback(); }, duration);
+    }
+
+    // Позиционируем облачко правильно с учетом масштаба Canvas
+    function updateBubblePosition() {
+        if (bubble.style.display === 'block') {
+            // Реальные координаты на канвасе с учетом камеры
+            const gameX = player.x - cameraX + (player.w / 2);
+            const gameY = player.y - 20;
+
+            // Размеры канваса на экране (в пикселях CSS)
+            const rect = canvas.getBoundingClientRect();
+
+            // Коэффициенты масштабирования (т.к. канвас растянут)
+            const scaleX = rect.width / canvas.width;
+            const scaleY = rect.height / canvas.height;
+
+            // Финальная позиция на экране
+            const screenX = rect.left + (gameX * scaleX);
+            const screenY = rect.top + (gameY * scaleY);
+
+            bubble.style.left = screenX + 'px';
+            bubble.style.top = screenY + 'px';
+        }
+    }
+
+    gameLoop();
+</script>
+</body>
+</html>
